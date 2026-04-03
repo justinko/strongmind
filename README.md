@@ -1,27 +1,88 @@
-# README
+# StrongMind
 
-This README would normally document whatever steps are necessary to get the
-application up and running.
+Rails API that ingests GitHub public `PushEvent` records, enriches actors and repositories, and stores structured data in PostgreSQL.
 
-Things you may want to cover:
+## Prerequisites
 
-* Ruby version
+- [Docker](https://docs.docker.com/get-docker/) and Docker Compose v2
 
-* System dependencies
+## Start the system
 
-* Configuration
+From the repository root:
 
-* Database creation
+```bash
+docker compose up --build
+```
 
-* Database initialization
+This builds the app image from [`Dockerfile.dev`](Dockerfile.dev), starts PostgreSQL, runs migrations via the entrypoint (`db:prepare`), and runs the Rails server on port **3000**.
 
-* How to run the test suite
+Follow logs with:
 
-* Services (job queues, cache servers, search engines, etc.)
+```bash
+docker compose logs -f app db
+```
 
-* Deployment instructions
+Compose sets `RAILS_LOG_TO_STDOUT=true` for the app and ingest services so Rails logs go to **stdout** (visible with `docker compose logs -f`).
 
-* ...
+## Run ingestion
+
+In another terminal (with `docker compose up` running so `db` is available):
+
+```bash
+docker compose run --rm ingest
+```
+
+This runs `bin/rails github:ingest` and fetches from the GitHub public events API.
+
+## Run tests
+
+```bash
+docker compose run --rm test
+```
+
+This sets `RAILS_ENV=test`, prepares the test database, and runs `bin/rails test`.
+
+## How to verify it’s working
+
+### What to expect in logs
+
+After `docker compose run --rm ingest`, you should see lines similar to:
+
+- `EventIngester: starting ingestion`
+- On successful imports (log level **debug**): `EventIngester: stored push event id=...`
+- A completion line: `EventIngester: ingest complete — X imported, Y skipped, Z failed (...)` including `[rate limit remaining: ...]` when the client still has a last HTTP response
+
+If GitHub rate-limits enrichment, you may see: `EventIngester: rate limit reached (resets at ...), aborting batch`.
+
+### What to check in the database
+
+With the stack up (`docker compose up`), inspect counts:
+
+```bash
+docker compose exec app bin/rails runner "puts({ push_events: PushEvent.count, actors: Actor.count, repositories: Repository.count })"
+```
+
+Or a one-off container:
+
+```bash
+docker compose run --rm app bin/rails runner "puts PushEvent.order(:created_at).last&.attributes"
+```
+
+You should see rows in `push_events`, `actors`, and `repositories` after a successful ingest (exact counts depend on how many `PushEvent` items GitHub returned and how many were new).
+
+### How long until results appear
+
+Ingestion is a single rake run: it usually finishes within **seconds to a minute**, depending on network and rate limits. Rows appear as soon as the task completes without error.
+
+## Local development without Docker
+
+Requires Ruby (see `.ruby-version`), PostgreSQL, and `bundle install`. Copy `config/database.yml` defaults, create databases, then:
+
+```bash
+bin/rails db:prepare
+bin/rails github:ingest
+bin/rails test
+```
 
 ## Data model
 
