@@ -1,53 +1,87 @@
 class EventIngester
+  def initialize
+    @client = Octokit::Client.new(per_page: 100, auto_paginate: true)
+  end
+
   def ingest
-    client = Octokit::Client.new(per_page: 100, auto_paginate: true)
-    events = client.public_events
-    push_events = events.select { |event| event.type == "PushEvent" }
+    Rails.logger.info("EventIngester: starting ingestion")
+    all_events = @client.public_events
+    events = all_events.select { |github_event| github_event.type == "PushEvent" }
+                       .map { |github_event| Event.new(github_event, client: @client) }
 
     imported = 0
     skipped = 0
+    failed = 0
 
-    push_events.each do |event|
-      record = PushEvent.find_or_initialize_by(github_event_id: event.id.to_s)
-      if record.new_record?
-        actor = find_or_create_actor(client, event)
-        repository = find_or_create_repository(client, event)
-        record.raw_payload = event.to_h
-        record.actor = actor
-        record.repository = repository
-        record.push_id = event.payload.push_id
-        record.ref = event.payload.ref
-        record.head = event.payload.head
-        record.before_sha = event.payload.before
-        record.save!
+    events.each do |event|
+      if event.import!
         imported += 1
         Rails.logger.debug { "EventIngester: stored push event id=#{event.id}" }
       else
         skipped += 1
       end
+    rescue ActiveRecord::RecordNotUnique
+      skipped += 1
+    rescue StandardError => error
+      failed += 1
+      Rails.logger.warn("EventIngester: failed to process event id=#{event.id}: #{error.message}")
     end
 
     Rails.logger.info(
-      "EventIngester: ingest complete — #{imported} new push events, #{skipped} duplicates skipped " \
-      "(#{push_events.size} PushEvents in this batch, #{events.size} total events fetched)"
+      "EventIngester: ingest complete — #{imported} imported, #{skipped} skipped, #{failed} failed " \
+      "(#{events.size} PushEvents in batch, #{all_events.size} total events fetched)"
     )
   end
 
-  private
+  class Event
+    delegate :actor, :repo, :payload, to: :github_event
+    delegate :push_id, :ref, :head, to: :payload
 
-  def find_or_create_actor(client, event)
-    Actor.find_or_create_by!(github_id: event.actor.id) do |actor|
-      enriched = client.user(event.actor.login)
-      actor.login = event.actor.login
-      actor.raw_payload = enriched.to_h
+    attr_reader :github_event
+
+    def initialize(github_event, client:)
+      @github_event = github_event
+      @client = client
     end
-  end
 
-  def find_or_create_repository(client, event)
-    Repository.find_or_create_by!(github_id: event.repo.id) do |repository|
-      enriched = client.repository(event.repo.id)
-      repository.name = enriched.full_name || enriched.name
-      repository.raw_payload = enriched.to_h
+    def id
+      github_event.id.to_s
+    end
+
+    def before_sha
+      payload.before
+    end
+
+    def import!
+      record = PushEvent.find_or_initialize_by(github_event_id: id)
+      return false unless record.new_record?
+
+      record.actor = find_or_create_actor
+      record.repository = find_or_create_repository
+      record.raw_payload = github_event.to_h
+      record.push_id = push_id
+      record.ref = ref
+      record.head = head
+      record.before_sha = before_sha
+      record.save!
+    end
+
+    private
+
+    def find_or_create_actor
+      Actor.find_or_create_by!(github_id: actor.id) do |new_actor|
+        enriched = @client.user(actor.login)
+        new_actor.login = actor.login
+        new_actor.raw_payload = enriched.to_h
+      end
+    end
+
+    def find_or_create_repository
+      Repository.find_or_create_by!(github_id: repo.id) do |repository|
+        enriched = @client.repository(repo.id)
+        repository.name = enriched.full_name || enriched.name
+        repository.raw_payload = enriched.to_h
+      end
     end
   end
 end
