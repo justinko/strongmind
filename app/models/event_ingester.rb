@@ -1,6 +1,6 @@
 class EventIngester
   def initialize
-    @client = Octokit::Client.new(per_page: 100, auto_paginate: true)
+    @client = Octokit::Client.new(per_page: 100)
   end
 
   def ingest
@@ -22,6 +22,12 @@ class EventIngester
       end
     rescue ActiveRecord::RecordNotUnique
       skipped += 1
+    rescue Octokit::TooManyRequests => error
+      failed += 1
+      Rails.logger.warn(
+        "EventIngester: rate limit reached (resets at #{error.context.resets_at.utc}), aborting batch"
+      )
+      break
     rescue StandardError => error
       failed += 1
       Rails.logger.warn("EventIngester: failed to process event id=#{event.id}: #{error.message}")
@@ -29,7 +35,8 @@ class EventIngester
 
     Rails.logger.info(
       "EventIngester: ingest complete — #{imported} imported, #{skipped} skipped, #{failed} failed " \
-      "(#{events.size} PushEvents in batch, #{all_events.size} total events fetched)"
+      "(#{events.size} PushEvents in batch, #{all_events.size} total events fetched) " \
+      "[rate limit remaining: #{@client.last_response ? @client.rate_limit.remaining : "n/a"}]"
     )
   end
 

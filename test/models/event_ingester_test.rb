@@ -82,6 +82,28 @@ class EventIngesterTest < ActiveSupport::TestCase
     assert_equal "222", PushEvent.pick(:github_event_id)
   end
 
+  test "ingest aborts batch when rate limit is hit during enrichment" do
+    stub_github_events(
+      [
+        sample_event("111", "PushEvent", actor: { "id" => 1, "login" => "ratelimited" }, repository: { "id" => 9111, "name" => "owner/r1" }),
+        sample_event("222", "PushEvent", actor: { "id" => 2, "login" => "gooduser" }, repository: { "id" => 9222, "name" => "owner/r2" })
+      ]
+    )
+    stub_request(:get, "https://api.github.com/users/ratelimited")
+      .to_return(
+        status: 403,
+        headers: {
+          "Content-Type" => "application/json",
+          "X-RateLimit-Reset" => (Time.now.to_i + 3600).to_s
+        },
+        body: { message: "API rate limit exceeded" }.to_json
+      )
+
+    assert_no_difference("PushEvent.count") do
+      EventIngester.new.ingest
+    end
+  end
+
   test "ingest calls actor and repository APIs once per unique id in a batch" do
     shared_actor = { "id" => 50, "login" => "alice" }
     shared_repo = { "id" => 4242, "name" => "stub" }
