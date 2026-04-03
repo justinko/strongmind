@@ -63,6 +63,25 @@ class EventIngesterTest < ActiveSupport::TestCase
     end
   end
 
+  test "ingest continues after per-event enrichment failure" do
+    stub_github_events(
+      [
+        sample_event("111", "PushEvent", actor: { "id" => 1, "login" => "baduser" }, repository: { "id" => 9111, "name" => "owner/r1" }),
+        sample_event("222", "PushEvent", actor: { "id" => 2, "login" => "gooduser" }, repository: { "id" => 9222, "name" => "owner/r2" })
+      ]
+    )
+    stub_request(:get, "https://api.github.com/users/baduser")
+      .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: "{}")
+    stub_user_enrichment("gooduser")
+    stub_repository_enrichment(9222, "owner/repo222")
+
+    assert_difference("PushEvent.count", 1) do
+      EventIngester.new.ingest
+    end
+
+    assert_equal "222", PushEvent.pick(:github_event_id)
+  end
+
   test "ingest calls actor and repository APIs once per unique id in a batch" do
     shared_actor = { "id" => 50, "login" => "alice" }
     shared_repo = { "id" => 4242, "name" => "stub" }
