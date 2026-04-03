@@ -15,9 +15,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_02_120000) do
   enable_extension "pg_catalog.plpgsql"
 
   create_table "push_events", force: :cascade do |t|
+    t.string "before_sha", null: false
     t.datetime "created_at", null: false
     t.string "github_event_id", null: false
+    t.string "head", null: false
+    t.bigint "push_id", null: false
     t.jsonb "raw_payload", default: {}, null: false
+    t.string "ref", null: false
+    t.bigint "repo_id", null: false
     t.datetime "updated_at", null: false
     t.index ["github_event_id"], name: "index_push_events_on_github_event_id", unique: true
   end
