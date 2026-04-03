@@ -76,7 +76,7 @@ Ingestion is a single rake run: it usually finishes within **seconds to a minute
 
 ## Local development without Docker
 
-Requires Ruby (see `.ruby-version`), PostgreSQL, and `bundle install`. Copy `config/database.yml` defaults, create databases, then:
+Requires Ruby (see `.ruby-version`), PostgreSQL, and `bundle install`. Ensure PostgreSQL matches [`config/database.yml`](config/database.yml), create databases if needed, then:
 
 ```bash
 bin/rails db:prepare
@@ -88,7 +88,7 @@ bin/rails test
 
 ### `actors`
 
-One row per GitHub user seen in ingested events. `github_id` is the GitHub user id (unique). `raw_payload` is the JSON from `GET /users/:login` (Octokit `client.user(login)`).
+One row per GitHub user seen in ingested events. `github_id` is the GitHub user id (unique). `login` is the GitHub username from the event. `raw_payload` is the JSON from `GET /users/:login` (Octokit `client.user(login)`).
 
 ### `repositories`
 
