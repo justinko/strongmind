@@ -52,7 +52,7 @@ After `docker compose run --rm ingest`, you should see lines similar to:
 - On successful imports (log level **debug**): `EventIngester: stored push event id=...`
 - A completion line: `EventIngester: ingest complete — X imported, Y skipped, Z failed (...)` including `[rate limit remaining: ...]` when the client still has a last HTTP response
 
-If GitHub rate-limits enrichment, you may see: `EventIngester: rate limit reached (resets at ...), aborting batch`.
+If GitHub rate-limits the events fetch or enrichment, you may see: `EventIngester: rate limit reached (resets at ...), aborting`.
 
 ### What to check in the database
 

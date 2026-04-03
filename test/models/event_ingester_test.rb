@@ -104,6 +104,23 @@ class EventIngesterTest < ActiveSupport::TestCase
     end
   end
 
+  test "ingest aborts when rate limit is hit fetching events" do
+    stub_request(:get, "https://api.github.com/events")
+      .with(query: { "per_page" => "100" })
+      .to_return(
+        status: 403,
+        headers: {
+          "Content-Type" => "application/json",
+          "X-RateLimit-Reset" => (Time.now.to_i + 3600).to_s
+        },
+        body: { message: "API rate limit exceeded" }.to_json
+      )
+
+    assert_no_difference("PushEvent.count") do
+      EventIngester.new.ingest
+    end
+  end
+
   test "ingest calls actor and repository APIs once per unique id in a batch" do
     shared_actor = { "id" => 50, "login" => "alice" }
     shared_repo = { "id" => 4242, "name" => "stub" }

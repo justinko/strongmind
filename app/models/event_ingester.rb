@@ -5,7 +5,12 @@ class EventIngester
 
   def ingest
     Rails.logger.info("EventIngester: starting ingestion")
-    all_events = @client.public_events
+    begin
+      all_events = @client.public_events
+    rescue Octokit::TooManyRequests => error
+      warn_rate_limit(error)
+      return
+    end
     events = all_events.select { |github_event| github_event.type == "PushEvent" }
                        .map { |github_event| Event.new(github_event, client: @client) }
 
@@ -24,9 +29,7 @@ class EventIngester
       skipped += 1
     rescue Octokit::TooManyRequests => error
       failed += 1
-      Rails.logger.warn(
-        "EventIngester: rate limit reached (resets at #{error.context.resets_at.utc}), aborting batch"
-      )
+      warn_rate_limit(error)
       break
     rescue StandardError => error
       failed += 1
@@ -37,6 +40,14 @@ class EventIngester
       "EventIngester: ingest complete — #{imported} imported, #{skipped} skipped, #{failed} failed " \
       "(#{events.size} PushEvents in batch, #{all_events.size} total events fetched) " \
       "[rate limit remaining: #{@client.last_response ? @client.rate_limit.remaining : "n/a"}]"
+    )
+  end
+
+  private
+
+  def warn_rate_limit(error)
+    Rails.logger.warn(
+      "EventIngester: rate limit reached (resets at #{error.context.resets_at.utc}), aborting"
     )
   end
 
