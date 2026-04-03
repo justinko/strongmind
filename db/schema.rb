@@ -14,7 +14,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_02_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
+  create_table "actors", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.bigint "github_id", null: false
+    t.string "login", null: false
+    t.jsonb "raw_payload", default: {}, null: false
+    t.datetime "updated_at", null: false
+    t.index ["github_id"], name: "index_actors_on_github_id", unique: true
+  end
+
   create_table "push_events", force: :cascade do |t|
+    t.bigint "actor_id", null: false
     t.string "before_sha", null: false
     t.datetime "created_at", null: false
     t.string "github_event_id", null: false
@@ -22,8 +32,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_02_120000) do
     t.bigint "push_id", null: false
     t.jsonb "raw_payload", default: {}, null: false
     t.string "ref", null: false
-    t.bigint "repo_id", null: false
+    t.bigint "repository_id", null: false
     t.datetime "updated_at", null: false
+    t.index ["actor_id"], name: "index_push_events_on_actor_id"
     t.index ["github_event_id"], name: "index_push_events_on_github_event_id", unique: true
+    t.index ["repository_id"], name: "index_push_events_on_repository_id"
   end
+
+  create_table "repositories", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.bigint "github_id", null: false
+    t.string "name", null: false
+    t.jsonb "raw_payload", default: {}, null: false
+    t.datetime "updated_at", null: false
+    t.index ["github_id"], name: "index_repositories_on_github_id", unique: true
+  end
+
+  add_foreign_key "push_events", "actors"
+  add_foreign_key "push_events", "repositories"
 end
