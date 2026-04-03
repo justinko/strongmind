@@ -10,6 +10,11 @@ class EventIngester
       record = PushEvent.find_or_initialize_by(github_event_id: event.id.to_s)
       if record.new_record?
         record.raw_payload = event.to_h
+        record.repo_id = event.repo.id
+        record.push_id = event.payload.push_id
+        record.ref = event.payload.ref
+        record.head = event.payload.head
+        record.before_sha = event.payload.before
         record.save!
         imported += 1
         Rails.logger.debug { "EventIngester: stored push event id=#{event.id}" }
